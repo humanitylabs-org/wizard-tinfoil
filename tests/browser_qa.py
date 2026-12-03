@@ -14,7 +14,7 @@ with sync_playwright() as p:
     page.reload();page.get_by_text('Not connected',exact=True).wait_for()
     assert page.locator('#api-key').get_attribute('type')=='password'
     assert page.locator('#disconnect').is_hidden() and page.locator('#api-key').is_visible()
-    assert page.get_by_role('link',name='Get a key ↗').get_attribute('href')=='https://dash.tinfoil.sh'
+    assert page.get_by_role('link',name='Create one on Tinfoil ↗').get_attribute('href')=='https://dash.tinfoil.sh/?tab=api-keys'
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     # Synthetic key, never a real credential. It must not be called authenticated.
     page.locator('#api-key').fill('synthetic-invalid-key-for-private-qa')
