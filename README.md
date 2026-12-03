@@ -1,6 +1,6 @@
 # Tinfoil: private AI for your Wizard
 
-Install from the Wizard App Store (`wam install wizard-tinfoil`). Open Tinfoil, paste an API key from https://dash.tinfoil.sh and tap Connect. Your agent gets a private Tinfoil model in its model picker; your default model does not change. Disconnect removes the key and the model.
+Install from the Wizard App Store (`wam install wizard-tinfoil`). Open Tinfoil, paste an API key from https://dash.tinfoil.sh/?tab=api-keys and tap Connect. Your agent gets a private Tinfoil model in its model picker; your default model does not change. Disconnect removes the key and the model.
 
 Image source and CI: `humanitylabs-org/wizard-app-store` `images/wizard-tinfoil` (published only after its tests pass, amd64 and arm64).
 
@@ -10,7 +10,7 @@ On Connect (and on start, if a key is saved) the app adds itself to the agent th
 The gateway accepts the request fields agents send (reasoning effort, thinking, cache key) and maps Kimi K3's unsupported `medium` effort to `high`.
 
 ## Owner workflow
-Open Tinfoil in the Wizard launcher, create an inference API key at https://dash.tinfoil.sh, paste it in the masked field, and Connect. The field clears immediately. Test rechecks the enclave and model catalog without inference. Disconnect deletes the provider key; the independent box-only gateway bearer remains stable so reconnecting does not break the agent's registration. No page, GET or MCP returns either credential.
+Open Tinfoil in the Wizard launcher, create an inference API key at https://dash.tinfoil.sh/?tab=api-keys, paste it in the masked field, and Connect. The field clears immediately. Test rechecks the enclave and model catalog without inference. Disconnect deletes the provider key; the independent box-only gateway bearer remains stable so reconnecting does not break the agent's registration. No page, GET or MCP returns either credential.
 
 **Important tested limitation:** Tinfoil `/v1/models` accepts a synthetic invalid key. Connect and Test therefore **cannot authenticate the key**. They save it only after successful attestation and mark it `credentialStored: true`, `credentialVerified: false`, `status: not_connected`. Only a successful separately authorized inference request marks it connected. No paid request is made for key validation. Usage stays null unless the owner adds the optional billing key below.
 
