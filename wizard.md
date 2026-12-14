@@ -43,6 +43,13 @@ icon: icon.png
 switches:
   contract: wizard.app-switches/1
   path: /api/switches
+# Direct calls to a model provider (wizard-os spec/WIZARD_MD.md rule 18, DECISIONS #118): this app IS the Tinfoil
+# connection. The relay forwards only what a private agent or a granted box service (Look up) sends it, never on
+# its own.
+cloud_hosts:
+  inference.tinfoil.sh:
+    sends: what a private agent or a feature you turned on sends to Tinfoil's attested enclave
+    owner_route: true
 ---
 
 # Tinfoil
