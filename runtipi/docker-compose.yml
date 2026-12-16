@@ -2,7 +2,7 @@
 # reaches Tinfoil only through this app's box-only gateway (/v1) with a separate local token.
 services:
   wizard-tinfoil:
-    image: ghcr.io/humanitylabs-org/wizard-tinfoil:0.4.1@sha256:9c106110f9d0cdda0497f9496db21c74918694a122e7c4f5a4788093ce2ade99
+    image: ghcr.io/humanitylabs-org/wizard-tinfoil:0.4.2@sha256:492c2a8136a42319a8799d6c29862a52947295754ade547501e21a5a90343a46
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
