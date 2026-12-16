@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 export const MODEL = 'voxtral-mini-4b-realtime';
 const MAX_QUEUED = 4 * 1024 * 1024;
 export function errorCode(error) {
-  const status = error?.status ?? error?.statusCode ?? error?.error?.status;
+  // The SDK's WebSocket reports a refused upgrade only in its message ("Unexpected server response: 401").
+  const status = error?.status ?? error?.statusCode ?? error?.error?.status ?? Number(/server response: (\d{3})/.exec(error?.message ?? '')?.[1]);
   if (status === 401 || status === 403) return 'signed_out';
   if (status === 429) return 'limit';
   if (['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT'].includes(error?.code)) return 'unreachable';

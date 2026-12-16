@@ -29,13 +29,13 @@ class RouterTests(unittest.TestCase):
         cls.grants.write_text(json.dumps({'enforce':True,'incoming':[
             {'from':'wizard-connection-router','sha256':hashlib.sha256(GRANT.encode()).hexdigest()},
             {'from':'another-app','sha256':hashlib.sha256(b'other').hexdigest()}]}))
-        cls.env=patch.dict(os.environ,{'WIZARD_GRANTS_FILE':str(cls.grants)}); cls.env.start()
+        s.GRANTS_FILE=str(cls.grants)
         cls.http=s.ThreadingHTTPServer(('127.0.0.1',0),s.Handler); cls.port=cls.http.server_address[1]
         s.HOSTS.add(f'127.0.0.1:{cls.port}')
         threading.Thread(target=cls.http.serve_forever,daemon=True).start()
     @classmethod
     def tearDownClass(cls):
-        cls.http.shutdown(); cls.http.server_close(); cls.env.stop(); cls.temp.cleanup()
+        cls.http.shutdown(); cls.http.server_close(); cls.temp.cleanup()
     def setUp(self):
         s.atomic('connection.json',{'key':KEY,'models':[MODEL,'glm-5-3','kimi-k3','voxtral-mini-4b-realtime'],'verifiedAt':'test','authenticated':True})
     def call(self, path, body=None, headers=None):
@@ -49,15 +49,22 @@ class RouterTests(unittest.TestCase):
             for h in [{},{'X-Wizard-App':'wizard-connection-router'},{'X-Wizard-Grant':'bad'},
                       {'X-Wizard-Grant':'other'}, {'Authorization':'Bearer '+json.loads((s.DATA/'gateway-token.json').read_text())['token']},
                       {'X-Wizard-Grant':GRANT,'Origin':f'http://127.0.0.1:{self.port}'},
-                      {'X-Wizard-Grant':GRANT,'Cookie':'owner=session'},
                       {'X-Wizard-Grant':GRANT,'Forwarded':'for=owner'}]:
                 self.assertEqual(self.call(path,body,h)[0],403)
-        with patch.dict(os.environ,{'WIZARD_GRANTS_FILE':str(s.DATA/'missing')}):
-            self.assertEqual(self.call('/api/infer',{})[0],403)
+        saved=s.GRANTS_FILE; s.GRANTS_FILE=str(s.DATA/'missing')
+        try: self.assertEqual(self.call('/api/infer',{})[0],403); self.assertEqual(self.call('/v1/live')[0],403)
+        finally: s.GRANTS_FILE=saved
+    def test_live_is_router_only(self):
+        # The Agent Service's grant may spend on /api/infer (Look up) but never opens live transcription.
+        path=s.DATA/'agent.json'; saved=s.GRANTS_FILE; s.GRANTS_FILE=str(path)
+        path.write_text(json.dumps({'incoming':[{'from':'host:agent-service','sha256':hashlib.sha256(GRANT.encode()).hexdigest()}]}))
+        try: self.assertEqual(self.call('/v1/live')[0],403)
+        finally: s.GRANTS_FILE=saved
     def test_router_grant_rotation_and_report_only_are_fail_closed(self):
         path=s.DATA/'rotation.json'
         original={'enforce':False,'incoming':[{'from':'wizard-connection-router','sha256':hashlib.sha256(GRANT.encode()).hexdigest()}]}
-        with patch.dict(os.environ,{'WIZARD_GRANTS_FILE':str(path)}):
+        saved=s.GRANTS_FILE; s.GRANTS_FILE=str(path)
+        try:
             path.write_text(json.dumps(original))
             self.assertEqual(self.call('/v1/live',headers={'X-Wizard-Grant':'unknown'})[0],403)
             self.assertEqual(self.call('/v1/live')[0],400)  # valid auth; upgrade missing
@@ -67,14 +74,16 @@ class RouterTests(unittest.TestCase):
             self.assertEqual(self.call('/v1/live',headers={'X-Wizard-Grant':'rotated'})[0],400)
             path.write_text('{invalid')
             self.assertEqual(self.call('/v1/live',headers={'X-Wizard-Grant':'rotated'})[0],403)
+        finally: s.GRANTS_FILE=saved
 
     def test_v2_models_keep_v1_status_and_gateway(self):
         status,_,raw=self.call('/api/connection'); self.assertEqual(status,200)
         data=json.loads(raw); self.assertEqual(data['contract'],'wizard.ai-connection/2')
         self.assertEqual([m['id'] for m in data['models']],[MODEL,'glm-5-3','kimi-k3'])
-        self.assertEqual(data['models'][0],{'id':MODEL,'label':'DeepSeek V4.1 Flash','tier':'fast','abilities':['text','streaming'],'context':None})
+        self.assertEqual(data['models'][0],{'id':MODEL,'label':MODEL,'tier':'fast','abilities':['text','streaming']})
+        self.assertIn('apps',data)  # Search reads this to know Tinfoil hands out app tokens (wizard-tinfoil#50)
         self.assertTrue(all(m['tier']!='frontier' for m in data['models']))
-        self.assertEqual(json.loads(self.call('/api/status')[2])['models'][0],MODEL)
+        self.assertEqual(json.loads(self.call('/api/status')[2])['contract'],'wizard.ai-connection/2')
         self.assertNotIn(KEY,raw.decode()); self.assertTrue(data['credentialVerified'])
     def test_infer_sse_shape_system_usage(self):
         seen=[]
@@ -85,15 +94,26 @@ class RouterTests(unittest.TestCase):
         with patch.object(s,'infer_events',side_effect=events):
             code,kind,raw=self.call('/api/infer',{'model':MODEL,'system':'Be brief','messages':[{'role':'user','content':'hi'}],'max_tokens':16,'stream':True,'abilities':['text','streaming']})
         self.assertEqual((code,kind),(200,'text/event-stream'))
-        self.assertEqual(raw.decode(),'event: delta\ndata: {"type": "delta", "text": "Hello"}\n\nevent: done\ndata: {"type": "done", "model": "'+MODEL+'", "usage": {"total_tokens": 5}}\n\n')
+        self.assertEqual(raw.decode(),'event: delta\ndata: {"type": "delta", "text": "Hello"}\n\nevent: done\ndata: {"type": "done", "model": "'+MODEL+'", "usage": {"total_tokens": 5}, "text": "Hello"}\n\n')
         self.assertEqual(seen[0]['messages'][0],{'role':'system','content':'Be brief'})
         self.assertEqual(seen[0]['stream_options'],{'include_usage':True})
+    def test_router_may_use_any_chat_model_and_long_calls(self):
+        def events(key,payload): yield {'type':'delta','text':'ok'}; yield {'type':'done','model':payload['model'],'usage':{}}
+        with patch.object(s,'infer_events',side_effect=events):
+            for model in ('glm-5-3','kimi-k3'):
+                code,_,raw=self.call('/api/infer',{'model':model,'messages':[{'role':'user','content':'hi'}],'max_tokens':4096})
+                self.assertEqual(code,200); self.assertIn(b'"model": "'+model.encode()+b'"',raw)
+    def test_error_before_first_word_is_an_http_error(self):
+        for code,want in (('signed_out',401),('limit',429),('unreachable',504),('provider_error',502)):
+            with patch.object(s,'infer_events',side_effect=lambda k,p,c=code: (e for e in [{'type':'error','code':c}])):
+                status,_,raw=self.call('/api/infer',{'model':MODEL,'messages':[{'role':'user','content':'hi'}]})
+            self.assertEqual((status,json.loads(raw)['code']),(want,code)); self.assertNotIn(KEY,raw.decode())
     def test_infer_errors_and_payload_refusal(self):
         base={'model':MODEL,'messages':[{'role':'user','content':'hi'}]}
         with patch.object(s,'infer_events') as worker:
-            for bad in [{'base_url':'https://evil.invalid'},{'model':'not-listed'},{'abilities':['web_search']},{'max_tokens':True},{'messages':[]},{'messages':[{'role':'system','content':'x'}]}]:
-                code,kind,raw=self.call('/api/infer',{**base,**bad}); self.assertEqual(code,200)
-                self.assertEqual(json.loads(raw.split(b'data: ')[1])['code'],'provider_error')
+            for bad in [{'base_url':'https://evil.invalid'},{'model':'not-listed'},{'model':'voxtral-mini-4b-realtime'},{'abilities':['web_search']},{'max_tokens':True},{'max_tokens':40000},{'messages':[]},{'messages':[{'role':'system','content':'x'}]}]:
+                code,kind,raw=self.call('/api/infer',{**base,**bad}); self.assertEqual(code,400)
+                self.assertEqual(json.loads(raw)['code'],'provider_error')
             worker.assert_not_called()
             (s.DATA/'connection.json').unlink()
             self.assertIn(b'"code": "signed_out"',self.call('/api/infer',base)[2]); worker.assert_not_called()

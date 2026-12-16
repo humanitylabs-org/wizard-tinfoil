@@ -80,6 +80,7 @@ test('SDK failure and attestation rejection never fall back or expose raw errors
   const out=[]; const s=new LiveSession({realtime:async()=>{throw Object.assign(new Error('secret credential'),{status:401});}}, e=>out.push(e));
   s.receive(start); await tick(); assert.equal(out[0].code,'signed_out'); assert.ok(!JSON.stringify(out).includes('secret'));
   assert.equal(errorCode({status:429}),'limit'); assert.equal(errorCode({code:'ENOTFOUND'}),'unreachable');
+  assert.equal(errorCode(new Error('Unexpected server response: 401')),'signed_out');
   assert.equal(errorCode(new Error('attestation mismatch')),'provider_error');
 });
 
