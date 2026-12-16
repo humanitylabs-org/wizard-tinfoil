@@ -55,8 +55,11 @@ NOT_CHAT = ('embed', 'tts', 'whisper', 'voxtral', 'doc-upload', 'pii-filter', 'w
 # The owner's private model is the newest Kimi Tinfoil serves (kimi-k3 today; kimi-k3-1 / kimi-k3.1 the day it lands),
 # then the rest best first by the Hermes Index (portal.nousresearch.com/bench, 20 Oct 2026). The top REGISTERED become
 # the agent's private choices, first one the default.
+# 'deepseek-v4-1-flash' stands for the newest DeepSeek V4.1 Flash snapshot Tinfoil serves (deepseek_flash()).
 PREFERRED = ('glm-5-3', 'deepseek-v4-1-flash', 'gpt-oss-120b', 'llama3-3-70b')
 KIMI = re.compile(r'^kimi-k(\d+)(?:[.-](\d+))?(-pro)?$')
+# DeepSeek V4.1 Flash: the bare id (the 1017 build) and dated snapshots (deepseek-v4-1-flash-1214); newest wins.
+DEEPSEEK_FLASH = re.compile(r'^deepseek-v4-1-flash(?:-(\d{4}))?$')
 # Three, so the owner can also pick a fast private model (DeepSeek V4.1 Flash today); on for everyone since
 # wizard-tinfoil#23 (its 'fast-private-model' switch is retired).
 REGISTERED = 3
@@ -64,7 +67,14 @@ MODEL_REFRESH = int(os.environ.get('WIZARD_TINFOIL_MODEL_REFRESH','21600'))  # r
 def chat_models(models): return [m for m in models if not any(x in m for x in NOT_CHAT)]
 # The fast private model one-off calls use (AI Look up, wizard-agent-service#885): the first of these Tinfoil serves.
 FAST = ('deepseek-v4-1-flash', 'gpt-oss-120b', 'llama3-3-70b')
-def fast_model(models): return next((m for m in FAST if m in chat_models(models)), None)
+def deepseek_flash(models):
+    """The newest DeepSeek V4.1 Flash Tinfoil serves: the highest snapshot, else the bare id (wizard-tinfoil#54)."""
+    snaps = [(int(k[1] or 0), m) for m in models if (k := DEEPSEEK_FLASH.match(m))]
+    return max(snaps)[1] if snaps else None
+def newest(name, models): return deepseek_flash(models) if name == 'deepseek-v4-1-flash' else name
+def fast_model(models):
+    chat = chat_models(models)
+    return next((m for m in (newest(n, chat) for n in FAST) if m in chat), None)
 def model_rows(models):
     """wizard.ai-connection/2 model list: each chat model with its tier; the fast one is tier 'fast'."""
     fast = fast_model(models)
@@ -74,7 +84,7 @@ def kimi_version(m):
 def ranked(models):
     chat = chat_models(models)
     kimis = sorted((m for m in chat if kimi_version(m)), key=kimi_version, reverse=True)
-    return (kimis[:1] + [m for m in PREFERRED if m in chat]) or chat[:1]
+    return (kimis[:1] + [m for m in (newest(n, chat) for n in PREFERRED) if m in chat]) or chat[:1]
 
 def atomic(name, obj):
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
