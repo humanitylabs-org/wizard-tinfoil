@@ -22,7 +22,7 @@ The inference upstream implementation is official Apache-2.0 `tinfoil==0.14.0` (
 
 Provider key and local bearer use atomic replace, fsync and 0600 files beneath a 0700 app-owned `/data/private` directory. HOME and XDG caches also live there, allowing Sigstore verification with a read-only root filesystem. This is private app storage, not encryption at rest against host root. Upstream keys reach the SDK worker over stdin only, never argv, URLs, logs, exceptions, MCP, HTML, GET output or browser storage; worker stderr is discarded.
 
-Checking a key (Connect, Test, and the catalogue refresh every 6 h) lists the attested catalogue and then makes one one-token chat call, because listing models alone does not prove the key; each check spends that one token of Tinfoil credit.
+Checking a key (Connect, Test, and the catalogue refresh 30 s after the app starts and then every 6 h; a failed refresh retries after 10 minutes) lists the attested catalogue and then makes one one-token chat call, because listing models alone does not prove the key; each check spends that one token of Tinfoil credit.
 
 Host/Origin allowlists prevent DNS rebinding and cross-site writes. Browser mutations require an approved Origin and `X-Wizard-Request: 1`. `/api/status` is the sanitized browser route. MCP, `/api/connection` and inference are box-only and refuse forwarding/Cloudflare/Tailscale identity headers. Same-origin shell paths support framing and the shipped appearance handshake. The production listener binds only host loopback at 18804; staging at 18803 is independent.
 
